@@ -79,6 +79,32 @@ The live deployment URL must be in your README before submission.
 To try a cart offer, keep the same cart and upload `sample-data/rules-with-cart.csv` instead.
 Click **Calculate Discounts** again. The six item prices stay the same.
 
+## Upload a PDF cart
+
+Load `sample-data/rules-with-cart.csv`, then choose `sample-data/cart.pdf` in
+**Cart Items**. Its two pages contain the same six items as the original CSV.
+The PDF replaces the current cart and recalculates immediately using all active
+rules. Expect Rs.5,932 after item discounts and Rs.5,339 after the cart offer.
+CSV uploads still use the **Calculate Discounts** button.
+
+PDF.js runs locally in a browser worker, loaded only for PDF uploads. No file
+or extracted text is sent to the rule API. The parser groups selectable text
+by baseline, sorts it left to right, and uses the positions of the four column
+headings to assign fragments to cells. This keeps multi-word names together.
+
+- Use **Product**, **Brand**, **Platform**, **Base Price**, in that order, with
+  separate, aligned columns and one line per item. Keep the first header on
+  page one. Repeat it on later pages or keep the same column positions.
+- Headings and order details above the table are skipped. Prices are in rupees.
+  Plain numbers, ₹, Rs., INR, and Indian or international comma grouping are
+  supported. Zero is valid. Decimal amounts round to the nearest whole rupee.
+- Rows are numbered `ITEM-01`, `ITEM-02`, and so on across all pages. A missing
+  field or invalid price rejects the entire PDF and reports the page and row.
+  The previous cart and results remain available.
+- Image-only scans, password-protected files, rotated or wrapped rows and
+  tables flattened into one text run without column positions are unsupported.
+  Use the CSV option if the columns do not align. There is no OCR.
+
 ## Project structure
 
 ```
@@ -86,8 +112,9 @@ src/
   engine/
     discountEngine.js   ← pure discount logic (no UI)
     csvParser.js        ← CSV → typed objects
+    pdfParser.js        ← PDF text positions → validated cart items
   components/
-    CsvUploader.jsx     ← file upload area
+    FileUploader.jsx    ← rules CSV and cart CSV/PDF inputs
     DataTable.jsx       ← reusable table
     ErrorBanner.jsx     ← parse error display
   App.jsx               ← main UI + state
@@ -96,6 +123,7 @@ src/
 sample-data/
   rules.csv             ← sample discount rules
   cart.csv              ← sample cart items
+  cart.pdf              ← same items in a two-page PDF
 ```
 
 ## CSV formats

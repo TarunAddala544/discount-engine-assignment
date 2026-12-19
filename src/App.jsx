@@ -2,11 +2,11 @@
  * App.jsx
  *
  * Top-level component. Manages state for rules, cart items, and results.
- * Wires together CSV upload → parse → engine → display.
+ * Wires together file upload → parse → engine → display.
  */
 
-import { useState } from 'react'
-import CsvUploader from './components/CsvUploader.jsx'
+import { useMemo, useState } from 'react'
+import FileUploader from './components/FileUploader.jsx'
 import RuleInput from './components/RuleInput.jsx'
 import DataTable from './components/DataTable.jsx'
 import ErrorBanner from './components/ErrorBanner.jsx'
@@ -117,35 +117,52 @@ export default function App() {
   const [cartErrors, setCartErrors] = useState([])
   const [cartFileName, setCartFileName]   = useState('')
 
-  const [results, setResults]       = useState(null)
+  const [showResults, setShowResults] = useState(false)
+  // A PDF may finish loading after the user has changed the active rules.
+  const results = useMemo(() => {
+    if (!showResults) return null
+    const items = processCart(cartItems, rules)
+    return { items, ...applyCartDiscounts(items, rules) }
+  }, [showResults, cartItems, rules])
 
   // ── Handlers ──
 
-  function handleRulesLoad(csvText, fileName) {
-    const { data, errors } = parseRulesCSV(csvText)
+  async function handleRulesLoad(file) {
+    const { data, errors } = parseRulesCSV(await file.text())
+    if (!data.length) {
+      setRulesErr(errors.length ? errors : ['No discount rules found in the file.'])
+      return
+    }
     setRules(data)
     setRulesErr(errors)
-    setRulesFileName(fileName)
-    setResults(null) // clear stale results
+    setRulesFileName(file.name)
+    setShowResults(false)
   }
 
-  function handleCartLoad(csvText, fileName) {
-    const { data, errors } = parseCartCSV(csvText)
-    setCartItems(data)
+  async function handleCartLoad(file) {
+    const isPdf = file.name.toLowerCase().endsWith('.pdf')
+    let parsed
+    if (isPdf) {
+      const { parseCartPDF } = await import('./engine/pdfParser.js')
+      parsed = await parseCartPDF(await file.arrayBuffer())
+    } else {
+      parsed = parseCartCSV(await file.text())
+    }
+    const { data, errors } = parsed
+    if (!data.length) {
+      setCartErrors(errors.length ? errors : ['No cart items found in the file.'])
+      return
+    }
     setCartErrors(errors)
-    setCartFileName(fileName)
-    setResults(null)
-  }
-
-  function calculate(activeRules) {
-    const items = processCart(cartItems, activeRules)
-    setResults({ items, ...applyCartDiscounts(items, activeRules) })
+    setCartItems(data)
+    setCartFileName(file.name)
+    setShowResults(isPdf)
   }
 
   function handleConfirm(rule) {
     const nextRules = [...rules, rule]
     setRules(nextRules)
-    if (cartItems.length) calculate(nextRules)
+    if (cartItems.length) setShowResults(true)
   }
 
   const canCalculate = rules.length > 0 && cartItems.length > 0
@@ -172,10 +189,12 @@ export default function App() {
           {/* Rules upload */}
           <div style={S.section}>
             <div style={S.sectionTitle}>Discount Rules</div>
-            <CsvUploader
-              label="rules.csv"
-              description={rules.length ? 'Upload a CSV to replace active rules' : 'Upload your discount rules CSV'}
-              onLoad={handleRulesLoad}
+            <FileUploader
+              label="Rules CSV"
+              accept=".csv"
+              description={rules.length ? 'Upload a CSV to replace active rules' : 'rules.csv or rules-with-cart.csv'}
+              onFile={handleRulesLoad}
+              onError={setRulesErr}
               hasData={Boolean(rulesFileName) && rules.length > 0}
               fileName={rulesFileName}
             />
@@ -193,10 +212,12 @@ export default function App() {
           {/* Cart upload */}
           <div style={S.section}>
             <div style={S.sectionTitle}>Cart Items</div>
-            <CsvUploader
-              label="cart.csv"
-              description="Upload your cart CSV"
-              onLoad={handleCartLoad}
+            <FileUploader
+              label="Cart CSV or PDF"
+              accept=".csv,.pdf"
+              description="cart.csv or cart.pdf"
+              onFile={handleCartLoad}
+              onError={setCartErrors}
               hasData={cartItems.length > 0}
               fileName={cartFileName}
             />
@@ -216,7 +237,7 @@ export default function App() {
         <div style={{ textAlign: 'center', marginBottom: '1.2rem' }}>
           <button
             style={canCalculate ? S.btn : S.btnDisabled}
-            onClick={() => calculate(rules)}
+            onClick={() => setShowResults(true)}
             disabled={!canCalculate}
           >
             Calculate Discounts

@@ -21,20 +21,40 @@ function parseDecimal(text) {
   return /^(?:\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : NaN
 }
 
-/**
- * Parses the raw text of rules.csv into an array of DiscountRule objects.
- * Returns { data, errors } where errors is an array of row-level issues.
- */
-export function parseRulesCSV(csvText) {
-  const { data: rows, errors: parseErrors } = Papa.parse(csvText.trim(), {
+// Only require columns shared by every row. Rule targets and cart minimums
+// still depend on the scope of each rule.
+const requiredColumns = {
+  rules: ['rule_id', 'scope', 'type', 'value', 'stackable'],
+  cart: ['item_id', 'product', 'brand', 'platform', 'base_price'],
+}
+
+function readCSV(csvText, kind) {
+  const { data, errors, meta } = Papa.parse(csvText.trim(), {
     header: true,
     skipEmptyLines: true,
     transformHeader: (h) => h.trim().toLowerCase().replace(/\s+/g, '_'),
   })
 
-  if (parseErrors.length > 0) {
-    return { data: [], errors: parseErrors.map((e) => e.message) }
+  const fields = meta.fields ?? []
+  const missing = requiredColumns[kind].filter((name) => !fields.includes(name))
+  if (missing.length) {
+    const other = kind === 'cart' ? 'rules' : 'cart'
+    if (requiredColumns[other].every((name) => fields.includes(name))) {
+      const message = kind === 'cart'
+        ? 'This CSV contains discount rules. Upload it under Discount Rules, then choose cart.csv or cart.pdf here.'
+        : 'This CSV contains cart items. Upload it under Cart Items, then choose a rules CSV here.'
+      return { data: [], errors: [message] }
+    }
+    return { data: [], errors: [`The ${kind} CSV is missing columns: ${missing.join(', ')}.`] }
   }
+  if (errors.length) return { data: [], errors: errors.map((e) => e.message) }
+  return { data, errors: [] }
+}
+
+export function parseRulesCSV(csvText) {
+  const parsed = readCSV(csvText, 'rules')
+  if (parsed.errors.length) return parsed
+  const rows = parsed.data
 
   const data = []
   const errors = []
@@ -112,15 +132,9 @@ export function parseRulesCSV(csvText) {
  * Returns { data, errors } where errors is an array of row-level issues.
  */
 export function parseCartCSV(csvText) {
-  const { data: rows, errors: parseErrors } = Papa.parse(csvText.trim(), {
-    header: true,
-    skipEmptyLines: true,
-    transformHeader: (h) => h.trim().toLowerCase().replace(/\s+/g, '_'),
-  })
-
-  if (parseErrors.length > 0) {
-    return { data: [], errors: parseErrors.map((e) => e.message) }
-  }
+  const parsed = readCSV(csvText, 'cart')
+  if (parsed.errors.length) return parsed
+  const rows = parsed.data
 
   const data = []
   const errors = []

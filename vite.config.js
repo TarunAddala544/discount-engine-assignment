@@ -10,6 +10,8 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    // Prevent Vite from reloading the page on the first lazy PDF import.
+    optimizeDeps: { include: ['pdfjs-dist/build/pdf.mjs'] },
     plugins: [
       react(),
       { name: 'rule-api', configureServer: mountApi, configurePreviewServer: mountApi },
