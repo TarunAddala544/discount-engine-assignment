@@ -58,6 +58,7 @@ export function parseRulesCSV(csvText) {
 
   const data = []
   const errors = []
+  const seenIds = new Set()
 
   rows.forEach((row, i) => {
     const rowNum = i + 2 // account for header row
@@ -95,7 +96,15 @@ export function parseRulesCSV(csvText) {
     }
 
     const minCartValue = parseDecimal(row.min_cart_value)
+    if (scope !== 'cart' && row.min_cart_value?.trim()) {
+      errors.push(`Row ${rowNum}: min_cart_value is supported only on cart rules`)
+      return
+    }
     if (scope === 'cart') {
+      if (row.applies_to?.trim() && !/^(?:all|entire cart|\*)$/i.test(row.applies_to.trim())) {
+        errors.push(`Row ${rowNum}: cart rules cannot target a specific brand or platform`)
+        return
+      }
       if (type !== 'percentage') {
         errors.push(`Row ${rowNum}: cart rules must use "percentage"`)
         return
@@ -112,9 +121,15 @@ export function parseRulesCSV(csvText) {
       return
     }
     const stackable = stackableStr === 'true' || stackableStr === '1' || stackableStr === 'yes'
+    const ruleId = row.rule_id.trim()
+    if (seenIds.has(ruleId)) {
+      errors.push(`Row ${rowNum}: duplicate rule_id "${ruleId}". The first valid rule was kept.`)
+      return
+    }
+    seenIds.add(ruleId)
 
     data.push({
-      ruleId: row.rule_id.trim(),
+      ruleId,
       scope,
       appliesTo: scope === 'cart' ? '' : row.applies_to.trim(),
       type,
@@ -143,10 +158,10 @@ export function parseCartCSV(csvText) {
     const rowNum = i + 2
     const missing = []
 
-    if (!row.item_id) missing.push('item_id')
-    if (!row.product) missing.push('product')
-    if (!row.brand) missing.push('brand')
-    if (!row.platform) missing.push('platform')
+    if (!row.item_id?.trim()) missing.push('item_id')
+    if (!row.product?.trim()) missing.push('product')
+    if (!row.brand?.trim()) missing.push('brand')
+    if (!row.platform?.trim()) missing.push('platform')
     if (row.base_price === undefined || row.base_price === '') missing.push('base_price')
 
     if (missing.length > 0) {

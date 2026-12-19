@@ -38,7 +38,37 @@ test('sample with a cart offer saves Rs.593 without changing the item results', 
   assert.equal(summary.cartDiscount, 593)
   assert.equal(summary.finalTotal, 5339)
   assert.deepEqual(summary.appliedRules, ['RULE-04'])
-  assert.match(summary.reasoning, /10%.*5,000/)
+  assert.match(summary.reasoning, /10%.*4,000/)
+})
+
+test('assignment RULE-04 uses the Rs.4,000 minimum after item discounts', () => {
+  const rules = sample('rules-with-cart.csv', parseRulesCSV)
+  for (const [basePrice, subtotal, expected] of [[4149, 3999, 3999], [4150, 4000, 3600], [4151, 4001, 3601]]) {
+    const rows = processCart([{ ...items[0], platform: 'Noon', basePrice }], rules)
+    const summary = applyCartDiscounts(rows, rules)
+    assert.equal(summary.subtotal, subtotal)
+    assert.equal(summary.finalTotal, expected)
+  }
+})
+
+test('decimal percentages at a half rupee round up for both items and cart', () => {
+  const item = { ...items[0], basePrice: 250 }
+  const rows = processCart([item], [{ ...itemRules[0], value: 64.6 }])
+  assert.equal(rows[0].totalDiscount, 162)
+  assert.equal(applyCartDiscounts([{ finalPrice: 250 }], [cartRule('half', 64.6, 0)]).cartDiscount, 162)
+  assert.equal(applyCartDiscounts([{ finalPrice: 250 }], [cartRule('below', 64.599, 0)]).cartDiscount, 161)
+})
+
+test('stackable flat and percentage item rules use the outstanding balance in CSV order', () => {
+  const item = { ...items[0], basePrice: 100 }
+  const flat = { ...itemRules[1], stackable: true, value: 30 }
+  const pct = { ...itemRules[0], stackable: true, value: 50 }
+  assert.equal(processCart([item], [flat, pct])[0].finalPrice, 35)
+  assert.equal(processCart([item], [pct, flat])[0].finalPrice, 20)
+  const capped = processCart([item], [{ ...flat, value: 150 }, pct])[0]
+  assert.equal(capped.reasoning, 'Brand offer: Rs.100 off')
+  assert.deepEqual(capped.appliedRules, ['RULE-02'])
+  assert.deepEqual(applyCartDiscounts([{ finalPrice: 1 }], [cartRule('tiny', 10, 0)]).appliedRules, [])
 })
 
 test('subtotal exactly at the minimum qualifies', () => {

@@ -89,7 +89,9 @@ export function parseCartPages(pages) {
       if (/^[-─_=—\s]+$|^page \d+(?:\s*(?:of|\/)\s*\d+)?$/i.test(text)) continue
       const cells = readCells(line, boundaries)
       const [product, brand, platform, price] = cells
-      if ((!brand || !platform) && /^(?:order\s*(?:#|id\b|number\b|date\b)|date\s*:|cart items$|(?:grand |sub)?total\b)/i.test(text)) continue
+      // A product such as "Total Care" with a missing brand is still a bad row.
+      if (!brand && !platform && /^(?:grand |sub)?total\s*:?$/i.test(product)) continue
+      if (!price && /^(?:order\s*(?:#|id\b|number\b|date\b)|date\s*:|cart items$)/i.test(text)) continue
 
       row++
       const location = 'Page ' + (page + 1) + ', row ' + row

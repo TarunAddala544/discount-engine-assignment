@@ -70,6 +70,29 @@ test('Give a discount for big orders', async (t) => {
   assert.equal(body.rule, null)
 })
 
+test('rejects invented scope, stacking, partial names and unsupported numeric conditions', () => {
+  for (const [text, draft] of [
+    ['20% off for Natura Casa brand', brand],
+    ['20% off for Natura Casa brand, not stackable', brand],
+    [brandText, { ...brand, stackable: null }],
+    [brandText, { ...brand, appliesTo: 'atur' }],
+    [brandText, { ...brand, appliesTo: 'Natura' }],
+    [brandText, { ...brand, scope: 'platform' }],
+    [platformText, { ...platform, scope: 'brand' }],
+    ['20% off Natura Casa for orders above Rs.5000', { ...brand, stackable: false }],
+    ['10% off if the cart contains 3 items', { ...cart, minCartValue: 3 }],
+    ['10% off the cart on the 15th', { ...cart, minCartValue: 15 }],
+    ['10% off orders under Rs.5000', cart],
+    ['10% off if cart value exceeds -Rs.5,000', cart],
+    ['10% off if cart value exceeds Rs.5,00,0', cart],
+    ['-Rs.100 off Flipkart', platform],
+  ]) {
+    assert.equal(validateOutput(offer(draft), text).status, 'clarification', text)
+  }
+  assert.equal(validateOutput(offer({ ...brand, stackable: false }), '20% off Natura Casa brand, non-stackable').status, 'rule')
+  assert.equal(validateOutput(offer(cart), '10% off carts of ₹5,000 or more').status, 'rule')
+})
+
 test('rejects fabricated amounts, missing details and invalid discount combinations', async (t) => {
   let draft
   t.mock.method(globalThis, 'fetch', async () => completion(JSON.stringify(offer(draft))))

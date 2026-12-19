@@ -112,6 +112,7 @@ export default function App() {
   const [rules, setRules]           = useState([])
   const [rulesErrors, setRulesErr]  = useState([])
   const [rulesFileName, setRulesFileName] = useState('')
+  const [rulesUpload, setRulesUpload] = useState(0)
 
   const [cartItems, setCartItems]   = useState([])
   const [cartErrors, setCartErrors] = useState([])
@@ -136,6 +137,8 @@ export default function App() {
     setRules(data)
     setRulesErr(errors)
     setRulesFileName(file.name)
+    // Invalidate drafts, pending parser responses and confirmations for the old CSV.
+    setRulesUpload((version) => version + 1)
     setShowResults(false)
   }
 
@@ -181,7 +184,7 @@ export default function App() {
 
         <div style={S.section}>
           <div style={S.sectionTitle}>Add a Discount Rule</div>
-          <RuleInput rules={rules} columns={RULES_COLUMNS} onConfirm={handleConfirm} />
+          <RuleInput key={rulesUpload} rules={rules} columns={RULES_COLUMNS} onConfirm={handleConfirm} />
         </div>
 
         {/* Upload row */}

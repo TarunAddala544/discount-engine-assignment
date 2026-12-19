@@ -42,6 +42,7 @@
  * Returns true if the rule applies to this cart item.
  */
 export function ruleMatchesItem(item, rule) {
+  if (typeof rule.appliesTo !== 'string' || !rule.appliesTo.trim()) return false
   const normalise = (s) => s.trim().toLowerCase()
   if (rule.scope === 'brand') {
     return normalise(item.brand) === normalise(rule.appliesTo)
@@ -64,7 +65,11 @@ export function isValidDiscountValue(type, value) {
 export function calculateDiscountAmount(price, rule) {
   if (!isValidDiscountValue(rule.type, rule.value) || price <= 0) return 0
   if (rule.type === 'percentage') {
-    return Math.min(price, Math.round(price * rule.value / 100))
+    // For example, 64.6% of 250 can evaluate to 161.49999999999997.
+    // Compensate for floating-point error without rounding to whole paise first.
+    const saving = price * rule.value / 100
+    const tolerance = Math.min(1e-9, Number.EPSILON * saving)
+    return Math.min(price, Math.round(saving + tolerance))
   }
   return Math.min(price, rule.value)
 }
@@ -86,18 +91,26 @@ function ruleToReasoning(rule) {
 // Both levels pick the largest saving first (input order breaks ties),
 // then apply stackable rules in input order to the remaining balance.
 function applyMatchingRules(startPrice, matchingRules) {
-  const valid = matchingRules.filter((r) => isValidDiscountValue(r.type, r.value))
+  const valid = matchingRules.filter((r) =>
+    typeof r.stackable === 'boolean' && isValidDiscountValue(r.type, r.value)
+  )
   const [winner, ...skipped] = valid.filter((r) => !r.stackable).sort(
     (a, b) => calculateDiscountAmount(startPrice, b) - calculateDiscountAmount(startPrice, a)
   )
-  const applied = valid.filter((r) => r.stackable)
-  if (winner) applied.unshift(winner)
+  const selected = valid.filter((r) => r.stackable)
+  if (winner) selected.unshift(winner)
 
+  const applied = []
   let price = startPrice
-  for (const rule of applied) {
-    price -= calculateDiscountAmount(price, rule)
+  for (const rule of selected) {
+    const amount = calculateDiscountAmount(price, rule)
+    if (amount === 0) continue
+    price -= amount
+    // A flat offer can exceed the remaining balance. Explain the actual saving.
+    applied.push(rule.type === 'flat' ? { ...rule, value: amount } : rule)
   }
-  return { finalPrice: Math.round(price), applied, skipped }
+  const finalPrice = Math.round(price)
+  return { finalPrice, applied: finalPrice === startPrice ? [] : applied, skipped }
 }
 
 export function applyDiscounts(item, rules) {

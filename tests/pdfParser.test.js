@@ -11,6 +11,15 @@ const fields = (values, y) => values.map((str, i) => fragment(str, [30, 190, 320
 const header = fields(['Product', 'Brand', 'Platform', 'Base Price'], 600)
 const row = (price = '₹1,299', y = 555) => fields(['Cushion Cover', 'Natura Casa', 'Amazon India', price], y)
 
+test('a missing cell in a product named Total Care is not silently skipped as a footer', () => {
+  const bad = fields(['Total Care', '', 'Flipkart', '250'], 510)
+  const result = parseCartPages([[...header, ...row(), ...bad]])
+  assert.deepEqual(result.data, [])
+  assert.match(result.errors[0], /row 2.*Brand/)
+  const total = fields(['Grand Total', '', '', '1,299'], 510)
+  assert.equal(parseCartPages([[...header, ...row(), ...total]]).data.length, 1)
+})
+
 test('two-page PDF matches the original cart CSV and both discount totals', async () => {
   const result = await parseCartPDF(sample('cart.pdf'))
   assert.deepEqual(result.errors, [])

@@ -14,6 +14,8 @@ Open http://localhost:5173
 
 Run `npm test` for the parser and discount tests. They use Node's built-in test
 runner and mock the provider, so no key or live quota is needed.
+Run `npm run test:browser` with Google Chrome installed to build the production
+app and test the confirmation, discard, upload and recalculation flows locally.
 
 ## Create a rule in plain English
 
@@ -65,7 +67,8 @@ npm run build
 For natural language rules, deploy the repository to Vercel with the Vite
 preset and set `GEMINI_API_KEY` as a server environment variable before deploying.
 The function in `api/parse-rule.js` handles the same route as the local Vite
-middleware. A static-only `dist/` deployment supports the CSV workflow only.
+middleware. A static-only `dist/` deployment supports CSV and PDF uploads but
+cannot parse natural language rules.
 For a public deployment, configure host-level request limits to protect the
 project's quota. The endpoint handles provider rate limits but has no sign-in.
 The live deployment URL must be in your README before submission.
@@ -138,16 +141,18 @@ sample-data/
 | type       | percentage \| flat| percentage       |
 | value      | number            | 15               |
 | stackable  | true \| false     | false            |
-| min_cart_value | number, required for cart rules only | 5000 |
+| min_cart_value | number, required for cart rules only | 4000 |
 
 The original six-column file still works for item rules. For a mixed file, add
 `min_cart_value` to the header and leave that field empty on item rows. Cart rules
-cover the whole cart, so the parser ignores `applies_to` for those rows.
+cover the whole cart. Leave `applies_to` blank or use `all`, `entire cart` or `*`.
+Incompatible conditions are rejected. For duplicate rule IDs the parser keeps
+the first valid row and reports later duplicates.
 
 ```csv
 rule_id,scope,applies_to,type,value,stackable,min_cart_value
 RULE-01,platform,Amazon India,percentage,15,false,
-RULE-04,cart,,percentage,10,false,5000
+RULE-04,cart,,percentage,10,false,4000
 ```
 
 Cart offers require a percentage and a non-negative minimum in rupees. Use `0`
@@ -205,5 +210,5 @@ capped at the remaining balance, so a discount can bring the price down to zero.
 | ITEM-06 | Rs.899    | Rs.809      | Platform offer: 10% off                |
 
 The original sample totals Rs.6,594 before offers and Rs.5,932 after item discounts.
-With `rules-with-cart.csv`, the subtotal meets the Rs.5,000 minimum. The 10% cart
+With `rules-with-cart.csv`, the subtotal meets the assignment's Rs.4,000 minimum. The 10% cart
 offer saves Rs.593 (rounded from Rs.593.20), leaving **Rs.5,339 payable**.
