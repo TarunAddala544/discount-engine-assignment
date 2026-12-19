@@ -12,7 +12,49 @@ npm run dev
 
 Open http://localhost:5173
 
-Run `npm test` for the parser and discount tests. They use Node's built-in test runner.
+Run `npm test` for the parser and discount tests. They use Node's built-in test
+runner and mock the provider, so no key or live quota is needed.
+
+## Create a rule in plain English
+
+1. Create a key for a free-tier project in [Google AI Studio](https://aistudio.google.com/apikey).
+2. Copy `.env.example` to `.env.local` if it does not exist. Set `GEMINI_API_KEY`
+   there. Keep the key out of the browser, screenshots and source control. Never
+   give it a `VITE_` prefix.
+3. Start or restart `npm run dev`. Load the original sample rules and cart and
+   calculate once. The payable amount should be Rs.5,932.
+4. Enter one sentence and click **Parse Rule**. Check the preview. **Discard**
+   keeps the current rules and total. **Confirm & Add Rule** appends a rule and
+   immediately recalculates any loaded cart. Uploading a new rules CSV replaces
+   the active rules. Refreshing clears the session.
+
+If Node reports `UNABLE_TO_VERIFY_LEAF_SIGNATURE` on a machine that trusts
+Google's certificate through Windows, use Node 24 with the system trust store.
+Run `node --use-system-ca ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 38103`
+and open the URL printed by Vite. Keep TLS verification enabled.
+
+Try each example independently with the original CSVs.
+
+| Input | Expected preview or question |
+| --- | --- |
+| 20% off for Natura Casa brand, stackable with other offers | Brand, Natura Casa, 20%, stackable |
+| Rs.100 flat discount on all Flipkart items | Platform, Flipkart, Rs.100, non-stackable |
+| 10% off if cart value is more than Rs.5,000 | Cart, 10%, minimum Rs.5,000. Confirming gives Rs.5,339. |
+| Give a discount for big orders | Ask for the missing percentage and minimum. No rule is added. |
+
+The assignment uses a non-stackable default when stacking is omitted. The
+preview shows this choice. The engine has one inclusive minimum, so the phrase
+"more than Rs.5,000" maps to Rs.5,000 or more. Enter amounts in digits and use
+the exact brand or platform name. Provide a percentage and an explicit minimum
+for cart rules. Leave out sensitive information.
+
+The browser posts only the sentence to `/api/parse-rule`. The server sends
+the text and extraction instructions to Gemini 3.5 Flash-Lite using a JSON schema
+generated from Zod. Validation runs on the server and again before preview.
+The application assigns the ID. Only the existing engine calculates prices.
+Invalid output, timeouts and quota errors leave the rules unchanged.
+The service uses [Gemini free-tier quotas](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
+when the configured project is on that tier.
 
 ## Deploying
 
@@ -20,7 +62,12 @@ Run `npm test` for the parser and discount tests. They use Node's built-in test 
 npm run build
 ```
 
-Deploy the `dist/` folder to Vercel, Netlify, or any static host.
+For natural language rules, deploy the repository to Vercel with the Vite
+preset and set `GEMINI_API_KEY` as a server environment variable before deploying.
+The function in `api/parse-rule.js` handles the same route as the local Vite
+middleware. A static-only `dist/` deployment supports the CSV workflow only.
+For a public deployment, configure host-level request limits to protect the
+project's quota. The endpoint handles provider rate limits but has no sign-in.
 The live deployment URL must be in your README before submission.
 
 ## How to use

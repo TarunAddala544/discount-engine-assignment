@@ -7,6 +7,7 @@
 
 import { useState } from 'react'
 import CsvUploader from './components/CsvUploader.jsx'
+import RuleInput from './components/RuleInput.jsx'
 import DataTable from './components/DataTable.jsx'
 import ErrorBanner from './components/ErrorBanner.jsx'
 import { parseRulesCSV, parseCartCSV } from './engine/csvParser.js'
@@ -136,9 +137,15 @@ export default function App() {
     setResults(null)
   }
 
-  function handleCalculate() {
-    const items = processCart(cartItems, rules)
-    setResults({ items, ...applyCartDiscounts(items, rules) })
+  function calculate(activeRules) {
+    const items = processCart(cartItems, activeRules)
+    setResults({ items, ...applyCartDiscounts(items, activeRules) })
+  }
+
+  function handleConfirm(rule) {
+    const nextRules = [...rules, rule]
+    setRules(nextRules)
+    if (cartItems.length) calculate(nextRules)
   }
 
   const canCalculate = rules.length > 0 && cartItems.length > 0
@@ -155,6 +162,11 @@ export default function App() {
 
       <div style={S.main}>
 
+        <div style={S.section}>
+          <div style={S.sectionTitle}>Add a Discount Rule</div>
+          <RuleInput rules={rules} columns={RULES_COLUMNS} onConfirm={handleConfirm} />
+        </div>
+
         {/* Upload row */}
         <div style={S.grid2}>
           {/* Rules upload */}
@@ -162,9 +174,9 @@ export default function App() {
             <div style={S.sectionTitle}>Discount Rules</div>
             <CsvUploader
               label="rules.csv"
-              description="Upload your discount rules CSV"
+              description={rules.length ? 'Upload a CSV to replace active rules' : 'Upload your discount rules CSV'}
               onLoad={handleRulesLoad}
-              hasData={rules.length > 0}
+              hasData={Boolean(rulesFileName) && rules.length > 0}
               fileName={rulesFileName}
             />
             <ErrorBanner errors={rulesErrors} />
@@ -204,14 +216,14 @@ export default function App() {
         <div style={{ textAlign: 'center', marginBottom: '1.2rem' }}>
           <button
             style={canCalculate ? S.btn : S.btnDisabled}
-            onClick={handleCalculate}
+            onClick={() => calculate(rules)}
             disabled={!canCalculate}
           >
             Calculate Discounts
           </button>
           {!canCalculate && (
             <div style={{ fontSize: 11, color: '#888', marginTop: 6 }}>
-              Upload both files to calculate
+              Add a rule or upload rules, then load a cart to calculate
             </div>
           )}
         </div>
