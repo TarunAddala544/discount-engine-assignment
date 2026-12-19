@@ -6,13 +6,20 @@
  * internal data shapes.
  *
  * Expected rules.csv columns:
- *   rule_id, scope, applies_to, type, value, stackable
+ *   rule_id, scope, applies_to, type, value, stackable, min_cart_value (cart only)
  *
  * Expected cart.csv columns:
  *   item_id, product, brand, platform, base_price
  */
 
 import Papa from 'papaparse'
+import { isValidDiscountValue } from './discountEngine.js'
+
+// Reject partial numbers like "10abc" and blank thresholds.
+function parseDecimal(text) {
+  const value = text?.trim()
+  return /^(?:\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : NaN
+}
 
 /**
  * Parses the raw text of rules.csv into an array of DiscountRule objects.
@@ -35,10 +42,12 @@ export function parseRulesCSV(csvText) {
   rows.forEach((row, i) => {
     const rowNum = i + 2 // account for header row
     const missing = []
+    const scope = row.scope?.trim().toLowerCase()
 
-    if (!row.rule_id) missing.push('rule_id')
-    if (!row.scope) missing.push('scope')
-    if (!row.applies_to) missing.push('applies_to')
+    if (!row.rule_id?.trim()) missing.push('rule_id')
+    if (!scope) missing.push('scope')
+    if (scope !== 'cart' && !row.applies_to?.trim()) missing.push('applies_to')
+    if (scope === 'cart' && !row.min_cart_value?.trim()) missing.push('min_cart_value')
     if (!row.type) missing.push('type')
     if (row.value === undefined || row.value === '') missing.push('value')
     if (row.stackable === undefined || row.stackable === '') missing.push('stackable')
@@ -48,9 +57,8 @@ export function parseRulesCSV(csvText) {
       return
     }
 
-    const scope = row.scope.trim().toLowerCase()
-    if (scope !== 'brand' && scope !== 'platform') {
-      errors.push(`Row ${rowNum}: scope must be "brand" or "platform", got "${row.scope}"`)
+    if (!['brand', 'platform', 'cart'].includes(scope)) {
+      errors.push(`Row ${rowNum}: scope must be "brand", "platform" or "cart", got "${row.scope}"`)
       return
     }
 
@@ -60,22 +68,39 @@ export function parseRulesCSV(csvText) {
       return
     }
 
-    const value = parseFloat(row.value)
-    if (isNaN(value) || value <= 0) {
-      errors.push(`Row ${rowNum}: value must be a positive number, got "${row.value}"`)
+    const value = parseDecimal(row.value)
+    if (!isValidDiscountValue(type, value)) {
+      errors.push(`Row ${rowNum}: value must be positive and percentages cannot exceed 100, got "${row.value}"`)
       return
     }
 
+    const minCartValue = parseDecimal(row.min_cart_value)
+    if (scope === 'cart') {
+      if (type !== 'percentage') {
+        errors.push(`Row ${rowNum}: cart rules must use "percentage"`)
+        return
+      }
+      if (!Number.isFinite(minCartValue) || minCartValue < 0) {
+        errors.push(`Row ${rowNum}: min_cart_value must be a non-negative number`)
+        return
+      }
+    }
+
     const stackableStr = row.stackable.trim().toLowerCase()
+    if (!['true', '1', 'yes', 'false', '0', 'no'].includes(stackableStr)) {
+      errors.push(`Row ${rowNum}: stackable must be true or false, got "${row.stackable}"`)
+      return
+    }
     const stackable = stackableStr === 'true' || stackableStr === '1' || stackableStr === 'yes'
 
     data.push({
       ruleId: row.rule_id.trim(),
       scope,
-      appliesTo: row.applies_to.trim(),
+      appliesTo: scope === 'cart' ? '' : row.applies_to.trim(),
       type,
       value,
       stackable,
+      ...(scope === 'cart' && { minCartValue }),
     })
   })
 
@@ -115,9 +140,9 @@ export function parseCartCSV(csvText) {
       return
     }
 
-    const basePrice = parseFloat(row.base_price)
-    if (isNaN(basePrice) || basePrice <= 0) {
-      errors.push(`Row ${rowNum}: base_price must be a positive number, got "${row.base_price}"`)
+    const basePrice = Math.round(parseDecimal(row.base_price))
+    if (!Number.isSafeInteger(basePrice) || basePrice <= 0) {
+      errors.push(`Row ${rowNum}: base_price must round to a positive whole rupee amount, got "${row.base_price}"`)
       return
     }
 
@@ -126,7 +151,7 @@ export function parseCartCSV(csvText) {
       product: row.product.trim(),
       brand: row.brand.trim(),
       platform: row.platform.trim(),
-      basePrice: Math.round(basePrice),
+      basePrice,
     })
   })
 

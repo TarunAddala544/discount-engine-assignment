@@ -8,11 +8,12 @@
  *
  * DiscountRule {
  *   ruleId:    string       — e.g. "RULE-01"
- *   scope:     "brand" | "platform"
- *   appliesTo: string       — e.g. "Natura Casa", "Amazon India"
- *   type:      "percentage" | "flat"
- *   value:     number       — percentage as integer (15 = 15%), flat in rupees
+ *   scope:     "brand" | "platform" | "cart"
+ *   appliesTo: string       — brand or platform name, unused for cart rules
+ *   type:      "percentage" | "flat" (cart rules are percentage only)
+ *   value:     number       — percentage (15 = 15%), flat in rupees
  *   stackable: boolean
+ *   minCartValue: number    — required only for cart rules
  * }
  *
  * CartItem {
@@ -51,18 +52,21 @@ export function ruleMatchesItem(item, rule) {
   return false
 }
 
+export function isValidDiscountValue(type, value) {
+  return Number.isFinite(value) && value > 0 &&
+    (type === 'flat' || (type === 'percentage' && value <= 100))
+}
+
 /**
  * Calculates the rupee discount a rule gives on a given price.
  * Uses the provided price, not the original base price — important for stacking.
  */
 export function calculateDiscountAmount(price, rule) {
+  if (!isValidDiscountValue(rule.type, rule.value) || price <= 0) return 0
   if (rule.type === 'percentage') {
-    return Math.round(price * rule.value / 100)
+    return Math.min(price, Math.round(price * rule.value / 100))
   }
-  if (rule.type === 'flat') {
-    return rule.value
-  }
-  return 0
+  return Math.min(price, rule.value)
 }
 
 /**
@@ -79,70 +83,26 @@ function ruleToReasoning(rule) {
   return `${scopeLabel} offer applied`
 }
 
-/**
- * Applies the active discount rules to a single cart item.
- * Returns a DiscountResult.
- *
- * Logic:
- *   1. Find all rules that match this item.
- *   2. Among non-stackable rules, pick the one giving the largest discount.
- *   3. Apply any stackable rules on top of that price.
- *   4. Build the reasoning string from what was applied.
- */
+// Both levels pick the largest saving first (input order breaks ties),
+// then apply stackable rules in input order to the remaining balance.
+function applyMatchingRules(startPrice, matchingRules) {
+  const valid = matchingRules.filter((r) => isValidDiscountValue(r.type, r.value))
+  const [winner, ...skipped] = valid.filter((r) => !r.stackable).sort(
+    (a, b) => calculateDiscountAmount(startPrice, b) - calculateDiscountAmount(startPrice, a)
+  )
+  const applied = valid.filter((r) => r.stackable)
+  if (winner) applied.unshift(winner)
+
+  let price = startPrice
+  for (const rule of applied) {
+    price -= calculateDiscountAmount(price, rule)
+  }
+  return { finalPrice: Math.round(price), applied, skipped }
+}
+
 export function applyDiscounts(item, rules) {
   const matchingRules = rules.filter((r) => ruleMatchesItem(item, r))
-
-  // No rules match — return base price with explanation
-  if (matchingRules.length === 0) {
-    return {
-      itemId: item.itemId,
-      product: item.product,
-      brand: item.brand,
-      platform: item.platform,
-      basePrice: item.basePrice,
-      finalPrice: item.basePrice,
-      totalDiscount: 0,
-      appliedRules: [],
-      skippedRules: [],
-      reasoning: 'No offers available',
-    }
-  }
-
-  const nonStackable = matchingRules.filter((r) => !r.stackable)
-  const stackable = matchingRules.filter((r) => r.stackable)
-
-  // Pick the non-stackable rule that gives the largest saving
-  let winner = null
-  let skipped = []
-
-  if (nonStackable.length > 0) {
-    const sorted = [...nonStackable].sort(
-      (a, b) =>
-        calculateDiscountAmount(item.basePrice, b) -
-        calculateDiscountAmount(item.basePrice, a)
-    )
-    winner = sorted[0]
-    skipped = sorted.slice(1)
-  }
-
-  // Apply winner first, then stack on top
-  let price = item.basePrice
-  const appliedRules = []
-  const reasoningParts = []
-
-  if (winner) {
-    price -= calculateDiscountAmount(price, winner)
-    appliedRules.push(winner.ruleId)
-    reasoningParts.push(ruleToReasoning(winner))
-  }
-
-  for (const rule of stackable) {
-    price -= calculateDiscountAmount(price, rule)
-    appliedRules.push(rule.ruleId)
-    reasoningParts.push(ruleToReasoning(rule))
-  }
-
-  const finalPrice = Math.round(price)
+  const { finalPrice, applied, skipped } = applyMatchingRules(item.basePrice, matchingRules)
 
   return {
     itemId: item.itemId,
@@ -152,9 +112,9 @@ export function applyDiscounts(item, rules) {
     basePrice: item.basePrice,
     finalPrice,
     totalDiscount: item.basePrice - finalPrice,
-    appliedRules,
+    appliedRules: applied.map((r) => r.ruleId),
     skippedRules: skipped.map((r) => r.ruleId),
-    reasoning: reasoningParts.join(' + '),
+    reasoning: applied.map(ruleToReasoning).join(' + ') || 'No offers available',
   }
 }
 
@@ -171,4 +131,27 @@ export function processCart(cartItems, rules) {
  */
 export function cartTotal(results) {
   return results.reduce((sum, r) => sum + r.finalPrice, 0)
+}
+
+// Check every threshold once, before any cart offer reduces the subtotal.
+export function applyCartDiscounts(results, rules) {
+  const subtotal = cartTotal(results)
+  const eligible = rules.filter((r) =>
+    r.scope === 'cart' && r.type === 'percentage' &&
+    Number.isFinite(r.minCartValue) && r.minCartValue >= 0 && subtotal >= r.minCartValue
+  )
+  const { finalPrice, applied } = applyMatchingRules(subtotal, eligible)
+  const reasoning = applied.map((rule, index) => {
+    const amount = index === 0 ? 'the subtotal' : 'the remaining balance'
+    const minimum = rule.minCartValue.toLocaleString('en-IN')
+    return `${rule.value}% off ${amount} (minimum subtotal Rs.${minimum})`
+  }).join(', then ')
+
+  return {
+    subtotal,
+    cartDiscount: subtotal - finalPrice,
+    finalTotal: finalPrice,
+    appliedRules: applied.map((r) => r.ruleId),
+    reasoning,
+  }
 }

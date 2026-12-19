@@ -10,14 +10,17 @@ import CsvUploader from './components/CsvUploader.jsx'
 import DataTable from './components/DataTable.jsx'
 import ErrorBanner from './components/ErrorBanner.jsx'
 import { parseRulesCSV, parseCartCSV } from './engine/csvParser.js'
-import { processCart, cartTotal } from './engine/discountEngine.js'
+import { processCart, applyCartDiscounts } from './engine/discountEngine.js'
 
 // ── Column definitions ───────────────────────────────────────────
 
 const RULES_COLUMNS = [
   { key: 'ruleId',    label: 'Rule ID' },
   { key: 'scope',     label: 'Scope',      render: (v) => v.charAt(0).toUpperCase() + v.slice(1) },
-  { key: 'appliesTo', label: 'Applies To' },
+  {
+    key: 'appliesTo', label: 'Applies To',
+    render: (v, row) => row.scope === 'cart' ? `Carts of Rs.${row.minCartValue.toLocaleString('en-IN')} or more` : v,
+  },
   { key: 'type',      label: 'Type',       render: (v) => v.charAt(0).toUpperCase() + v.slice(1) },
   {
     key: 'value',
@@ -134,8 +137,8 @@ export default function App() {
   }
 
   function handleCalculate() {
-    const res = processCart(cartItems, rules)
-    setResults(res)
+    const items = processCart(cartItems, rules)
+    setResults({ items, ...applyCartDiscounts(items, rules) })
   }
 
   const canCalculate = rules.length > 0 && cartItems.length > 0
@@ -217,10 +220,22 @@ export default function App() {
         {results && (
           <div style={S.section}>
             <div style={S.sectionTitle}>Cart Summary</div>
-            <DataTable columns={RESULTS_COLUMNS} rows={results} />
+            <DataTable columns={RESULTS_COLUMNS} rows={results.items} />
+            {results.appliedRules.length > 0 && (
+              <>
+                <div style={S.totalRow}>
+                  <span>Subtotal after item discounts</span>
+                  <span>Rs.{results.subtotal.toLocaleString('en-IN')}</span>
+                </div>
+                <div style={{ ...S.totalRow, borderTop: 'none', marginTop: 0, color: '#1e5c2c' }}>
+                  <span><strong>Cart discount</strong> · {results.reasoning}</span>
+                  <strong>−Rs.{results.cartDiscount.toLocaleString('en-IN')}</strong>
+                </div>
+              </>
+            )}
             <div style={S.totalRow}>
-              <span style={S.totalLabel}>Cart Total</span>
-              <span style={S.totalValue}>Rs.{cartTotal(results).toLocaleString('en-IN')}</span>
+              <span style={S.totalLabel}>Final payable total</span>
+              <span style={S.totalValue}>Rs.{results.finalTotal.toLocaleString('en-IN')}</span>
             </div>
           </div>
         )}

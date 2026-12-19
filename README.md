@@ -12,6 +12,8 @@ npm run dev
 
 Open http://localhost:5173
 
+Run `npm test` for the parser and discount tests. They use Node's built-in test runner.
+
 ## Deploying
 
 ```bash
@@ -26,6 +28,9 @@ The live deployment URL must be in your README before submission.
 1. Upload `sample-data/rules.csv` as the discount rules input
 2. Upload `sample-data/cart.csv` as the cart input
 3. Click **Calculate Discounts**
+
+To try a cart offer, keep the same cart and upload `sample-data/rules-with-cart.csv` instead.
+Click **Calculate Discounts** again. The six item prices stay the same.
 
 ## Project structure
 
@@ -53,11 +58,27 @@ sample-data/
 | Column     | Type              | Example          |
 |------------|-------------------|------------------|
 | rule_id    | string            | RULE-01          |
-| scope      | brand \| platform | platform         |
+| scope      | brand \| platform \| cart | platform |
 | applies_to | string            | Amazon India     |
 | type       | percentage \| flat| percentage       |
 | value      | number            | 15               |
 | stackable  | true \| false     | false            |
+| min_cart_value | number, required for cart rules only | 5000 |
+
+The original six-column file still works for item rules. For a mixed file, add
+`min_cart_value` to the header and leave that field empty on item rows. Cart rules
+cover the whole cart, so the parser ignores `applies_to` for those rows.
+
+```csv
+rule_id,scope,applies_to,type,value,stackable,min_cart_value
+RULE-01,platform,Amazon India,percentage,15,false,
+RULE-04,cart,,percentage,10,false,5000
+```
+
+Cart offers require a percentage and a non-negative minimum in rupees. Use `0`
+for no minimum. Use plain decimal numbers without currency signs or thousands
+separators. Discounts must be positive and percentages cannot exceed 100.
+The parser reports invalid rows and keeps valid ones.
 
 **cart.csv**
 
@@ -75,6 +96,28 @@ sample-data/
 - Rules marked `stackable: true` apply **on top of** the winning non-stackable rule.
 - If no rules match, the base price is returned with a "No offers available" note.
 
+### Cart discounts
+
+1. Add the final item prices to get the subtotal after item discounts.
+2. Check every cart rule against that same subtotal. A rule qualifies when
+   `subtotal >= min_cart_value`. Later offers keep their eligibility even if the
+   balance drops below their minimum.
+3. **Multiple-offer assumption** — use the item policy again at cart level.
+   Take the eligible non-stackable offer with the largest rounded rupee saving.
+   The first CSV row wins a tie. Then apply each eligible stackable offer in CSV
+   order to the remaining balance. If all offers stack, start with the subtotal.
+4. Show the combined cart saving separately from item prices and explanations.
+   With no qualifying offer, the summary omits the offer row and the customer
+   pays the subtotal.
+
+### Rounding and price limits
+
+The engine uses whole rupees. It rounds the input price, each percentage saving
+before subtraction, and the final item price using `Math.round`. For example,
+10% of Rs.105 saves Rs.10.50, rounded to Rs.11, leaving Rs.94. Flat item discounts
+keep their entered value until the final item price is rounded. Each saving is
+capped at the remaining balance, so a discount can bring the price down to zero.
+
 ## Expected results for the sample data
 
 | Item    | Base Price | Final Price | Reasoning                              |
@@ -85,3 +128,7 @@ sample-data/
 | ITEM-04 | Rs.2,499  | Rs.2,499    | No offers available                    |
 | ITEM-05 | Rs.449    | Rs.382      | Platform offer: 15% off                |
 | ITEM-06 | Rs.899    | Rs.809      | Platform offer: 10% off                |
+
+The original sample totals Rs.6,594 before offers and Rs.5,932 after item discounts.
+With `rules-with-cart.csv`, the subtotal meets the Rs.5,000 minimum. The 10% cart
+offer saves Rs.593 (rounded from Rs.593.20), leaving **Rs.5,339 payable**.
